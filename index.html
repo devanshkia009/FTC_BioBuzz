@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <title>Akatsuki FTC 37791</title>
 <link rel="artifact-thumbnail" href="thumb.jpg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -209,6 +209,7 @@ body.match .hud,body.match .foot,body.match .score,body.match .acts,body.match #
 #go:focus-visible,#readBtn:focus-visible{outline:3px solid #fff;outline-offset:4px}
 #matchGo{font:13px "Press Start 2P",monospace;min-height:58px;padding:0 22px;border-radius:14px;border:0;color:#fff;background:linear-gradient(135deg,#e5243b,#1f5fd6);box-shadow:0 18px 40px -10px #1f5fd6}#matchGo:focus-visible{outline:3px solid #fff;outline-offset:4px}
 #roamGo{font:13px "Press Start 2P",monospace;min-height:58px;padding:0 22px;border-radius:14px;border:0;color:#06222e;background:linear-gradient(135deg,#7ae8ff,#3fb6a8);box-shadow:0 18px 40px -10px #3fb6a8}#roamGo:focus-visible{outline:3px solid #fff;outline-offset:4px}
+#onlineGo{font:13px "Press Start 2P",monospace;min-height:58px;padding:0 22px;border-radius:14px;border:0;color:#1d1428;background:linear-gradient(135deg,#ffe27a,#7bd389);box-shadow:0 18px 40px -10px #7bd389;cursor:pointer}#onlineGo:focus-visible{outline:3px solid #fff;outline-offset:4px}
 #readBtn{min-height:52px;padding:0 20px;border-radius:14px;border:1px solid #ffffff55;background:#ffffff14;font-weight:600}
 @keyframes blink{50%{box-shadow:0 0 0 10px #ffc30011,0 18px 40px -10px var(--amber)}}
 </style>
@@ -5499,6 +5500,7 @@ const cap=document.createElement('div');cap.id='ctlCap';cap.setAttribute('role',
 function renderUI(){const i=ui.tab,P=C.p[i],L=pads(),cf=conflicts();const devOpt=(v,t)=>`<option value="${v}" ${P.pad===v?'selected':''}>${t}</option>`;
   root.innerHTML=`<div class="in"><header><h1>Controls</h1><button class="x" data-x aria-label="Close controls">×</button></header>
   <nav class="tabs" role="tablist">${[0,1,2,3].map(k=>`<button data-tab="${k}" class="${i===k?'on':''}" role="tab" aria-selected="${i===k}">Player ${k+1}${k>=np?' <small style="opacity:.6">(off)</small>':''}</button>`).join('')}</nav>
+  ${i===0?`<div class="row"><span>Phone and tablet touch controls (Player 1)</span><span class="seg" role="group" aria-label="Touch controls">${[['auto','Automatic'],['on','Always show'],['off','Hide']].map(([v,t])=>{const cur=(()=>{try{const x=localStorage.getItem('ak_touch');return x==='1'?'on':x==='0'?'off':'auto'}catch(e){return 'auto'}})();return `<button data-touch="${v}" class="${cur===v?'on':''}">${t}</button>`}).join('')}</span></div>`:''}
   <div class="pads">Controllers found: ${L.length?L.map((p,k)=>`<b>Gamepad ${k+1}</b> ${esc((p.id||'').replace(/\(.*?\)/g,'').trim().slice(0,40))}`).join(' · '):'none yet: plug one in and press any button.'}</div>
   <div class="row"><label>Player ${i+1} gamepad <select data-pad>${devOpt('pad0','Gamepad 1')}${devOpt('pad1','Gamepad 2')}${devOpt('pad2','Gamepad 3')}${devOpt('pad3','Gamepad 4')}${devOpt('any','Any gamepad')}${devOpt('none','No gamepad (keyboard only)')}</select></label>
    <span class="seg" role="group" aria-label="Intake mode"><button data-in="auto" class="${P.intake==='auto'?'on':''}">Auto intake</button><button data-in="manual" class="${P.intake==='manual'?'on':''}">Manual intake</button></span>
@@ -5514,6 +5516,7 @@ function renderUI(){const i=ui.tab,P=C.p[i],L=pads(),cf=conflicts();const devOpt
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 root.addEventListener('click',e=>{const t=e.target.closest('button,select');if(!t)return;const i=ui.tab,P=C.p[i];
   if(t.dataset.x!=null){close();return}if(t.dataset.tab!=null){ui.tab=+t.dataset.tab;renderUI();return}
+  if(t.dataset.touch){window.AKTouch&&AKTouch.set(t.dataset.touch==='on'?true:t.dataset.touch==='off'?false:null);renderUI();return}
   if(t.dataset.in){P.intake=t.dataset.in;save();renderUI();return}if(t.dataset.aim){P.aim=t.dataset.aim;save();renderUI();return}
   if(t.dataset.reset){if(t.dataset.reset==='all')C.p=clone(DEF);else C.p[i]=clone(DEF[i]);save();renderUI();return}
   if(t.dataset.rm){const[id,g,k]=t.dataset.rm.split('.');const b=P.b[id];if(k!=null)b[g].splice(+k,1);else b.splice(+g,1);save();renderUI();return}
@@ -7878,6 +7881,107 @@ function quizQ(){const B=$('#qzBox');if(quiz.i>=quiz.set.length){const best=Math
   db.collection('gallery').orderBy('ts','desc').limit(60).onSnapshot(s=>glRender(s.docs),()=>{});
   db.collection('scout').orderBy('ts','desc').limit(500).onSnapshot(s=>scRender(s.docs),()=>{});
   if(!assets&&owner)$('#glNote').textContent+=' (Uploads need editor access.)'})();
+})();
+
+</script>
+<script>
+/* Akatsuki touch gamepad: on-screen controls for phones and tablets in the FTC match (practice, local and online).
+   Feeds Player 1 through AKC.inject, so every mode that reads the controls works the same as with a keyboard. */
+(function(){
+const $=s=>document.querySelector(s);
+const LS=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){return null}};
+const isTouch=()=>matchMedia('(pointer:coarse)').matches||(navigator.maxTouchPoints>0&&'ontouchstart' in window);
+let forced=LS('ak_touch')||null;// '1' always on, '0' always off, null = automatic
+const qs=new URLSearchParams(location.search);if(qs.get('touch')==='1')forced='1';
+const want=()=>forced==='1'||(forced!=='0'&&isTouch());
+
+const css=document.createElement('style');css.textContent=`
+#tpad{position:fixed;inset:0;z-index:14;pointer-events:none;display:none;font-family:Inter,system-ui,sans-serif;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+body.match.tp #tpad{display:block}
+body.match.tp:has(.mo.on) #tpad,body.match.tp.rp #tpad,body.match.tp:has(#onl.on) #tpad{display:none}
+body.match.tp #joy,body.match.tp #mTouch,body.match.tp #mKeys{display:none!important}
+body.match.tp #mBtns{display:none!important}
+body.match.tp.tpm #mBtns{display:flex!important;flex-direction:column;align-items:stretch;gap:6px!important;right:auto!important;left:50%;bottom:auto!important;top:50%;transform:translate(-50%,-50%);z-index:16;background:#16181ef2;border:1px solid #ffffff33;border-radius:16px;padding:10px;min-width:200px}
+body.match.tp #mBoard{transform:translateX(-50%) scale(.62);transform-origin:50% 0;top:6px}
+body.match.tp #mSide{top:6px!important;bottom:auto!important;left:6px;transform:scale(.56);transform-origin:0 0;width:208px}
+body.match.tp #mMap{top:6px;right:6px;width:104px;height:104px}
+body.match.tp #mPrac{top:118px!important;bottom:auto!important;right:6px;transform:scale(.7);transform-origin:100% 0;max-height:none}
+#tpad button,#tpad .stick{pointer-events:auto;touch-action:none;-webkit-tap-highlight-color:transparent}
+#tpad button{border:2px solid #ffffff55;color:#fff;background:#16181ecc;border-radius:50%;font:700 11px/1.1 Inter,sans-serif;letter-spacing:.02em;display:grid;place-items:center;padding:0;cursor:pointer;box-shadow:0 4px 14px #0007}
+#tpad button.dn{transform:scale(.92);filter:brightness(1.35);border-color:#ffe27a}
+#tpad .stick{position:absolute;left:calc(env(safe-area-inset-left) + 22px);bottom:calc(env(safe-area-inset-bottom) + 22px);width:150px;height:150px;border-radius:50%;background:radial-gradient(circle,#ffffff10 0 40%,#1d1428aa 41%);border:2px solid #ffc30088}
+#tpad .stick i{position:absolute;left:50%;top:50%;width:64px;height:64px;margin:-32px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#ffe27a,#e5243b);box-shadow:0 6px 20px #e5243b88;pointer-events:none}
+#tpad .stick b{position:absolute;left:0;right:0;top:-22px;text-align:center;font:600 11px Inter,sans-serif;color:#ffffffbb;text-shadow:0 1px 3px #000}
+#tpad .slide{position:absolute;bottom:calc(env(safe-area-inset-bottom) + 58px);width:50px;height:44px;border-radius:12px!important;font-size:15px!important}
+#tpad .sl{left:calc(env(safe-area-inset-left) + 182px)}#tpad .sr{left:calc(env(safe-area-inset-left) + 238px)}
+#tpad .tacts{position:absolute;right:calc(env(safe-area-inset-right) + 16px);bottom:calc(env(safe-area-inset-bottom) + 16px);width:230px;height:200px}
+#tpad .tacts button{position:absolute}
+#tLaunch{right:0;bottom:0;width:92px;height:92px;font-size:13px!important;background:radial-gradient(circle at 35% 30%,#ffe27a,#e09b00)!important;color:#1d1428!important}
+#tIntake{right:104px;bottom:4px;width:74px;height:74px;background:radial-gradient(circle at 35% 30%,#a8f0b4,#2f9a4a)!important}
+#tPlace{right:14px;bottom:104px;width:62px;height:62px;background:radial-gradient(circle at 35% 30%,#7ae8ff,#1f8fb0)!important}
+#tBoost{right:96px;bottom:92px;width:56px;height:56px;background:radial-gradient(circle at 35% 30%,#ff9aa5,#c22a3c)!important}
+#tAbil{right:166px;bottom:96px;width:50px;height:50px;font-size:9.5px!important}
+#tpad .aim{position:absolute;right:calc(env(safe-area-inset-right) + 124px);top:calc(env(safe-area-inset-top) + 96px);display:grid;grid-template-columns:repeat(3,44px);gap:6px;pointer-events:none;background:#16181e99;border:1px solid #ffffff22;border-radius:14px;padding:6px 6px 4px}
+#tpad .aim button{width:44px;height:36px;border-radius:10px!important;font-size:15px!important}
+#tpad .aim span{grid-column:1/-1;text-align:center;font:600 10px Inter,sans-serif;color:#cfd3db}
+#tpad .aim.hide{display:none}
+#tpad .top{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 8px);display:flex;gap:6px;white-space:nowrap}
+#tpad .top button{width:auto;height:34px;border-radius:99px!important;padding:0 12px;font-size:11.5px!important;font-weight:600}
+#tRot{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:15;display:none;background:#1d1428ee;border:2px solid #ffc300;border-radius:16px;color:#fff;padding:14px 18px;text-align:center;font:600 14px Inter,sans-serif;max-width:80vw;pointer-events:auto}
+#tRot button{margin-top:10px;min-height:40px;border-radius:10px;border:1px solid #ffffff44;background:#ffffff14;color:#fff;font:600 13px Inter,sans-serif;padding:0 14px}
+@media (orientation:portrait){body.match.tp:not(.trot-ok) #tRot{display:block}
+ body.match.tp #mBoard{transform:translateX(-50%) scale(.5)}body.match.tp #mSide{top:64px!important;transform:scale(.5)}
+ #tpad .stick{width:128px;height:128px;left:14px;bottom:70px}#tpad .slide{bottom:226px}#tpad .sl{left:18px}#tpad .sr{left:84px}
+ #tpad .tacts{transform:scale(.86);transform-origin:right bottom;bottom:64px}#tpad .aim{top:auto;right:12px;bottom:250px}}
+@media (max-height:420px){#tpad .stick{width:132px;height:132px;bottom:14px;left:calc(env(safe-area-inset-left) + 14px)}#tpad .tacts{transform:scale(.88);transform-origin:right bottom;right:calc(env(safe-area-inset-right) + 10px);bottom:calc(env(safe-area-inset-bottom) + 10px)}}
+`;document.head.appendChild(css);
+
+const pad=document.createElement('div');pad.id='tpad';pad.setAttribute('aria-hidden','true');pad.innerHTML=`
+<div class="stick" id="tStick"><b>DRIVE</b><i></i></div>
+<button class="slide sl" data-ax="-1" aria-label="Strafe left">◀◀</button><button class="slide sr" data-ax="1" aria-label="Strafe right">▶▶</button>
+<div class="aim" id="tAim"><span>AIM · hold</span>
+ <button data-h="turretL" aria-label="Turret left">⟲</button><button data-h="angUp" aria-label="Launch angle up">▲</button><button data-h="turretR" aria-label="Turret right">⟳</button>
+ <button data-h="flyDn" aria-label="Flywheel slower">−</button><button data-h="angDn" aria-label="Launch angle down">▼</button><button data-h="flyUp" aria-label="Flywheel faster">+</button>
+ <span>turret · angle · flywheel</span></div>
+<div class="top"><button data-p="camera" aria-label="Change camera">📷</button><button data-p="intakeMode" id="tIM">Intake</button><button data-p="aimMode" id="tAM">Aim</button><button id="tFull" aria-label="Full screen">⛶</button><button id="tMenu" aria-expanded="false">☰ Menu</button></div>
+<div class="tacts"><button id="tAbil" data-h="ability">POWER</button><button id="tBoost" data-h="boost">BOOST</button><button id="tPlace" data-h="place">PLACE</button><button id="tIntake" data-h="intake">INTAKE</button><button id="tLaunch" data-h="launch">LAUNCH</button></div>`;
+const rot=document.createElement('div');rot.id='tRot';rot.innerHTML='Turn your phone sideways for the best view.<br><button>Play like this</button>';
+document.body.append(pad,rot);rot.querySelector('button').onclick=()=>document.body.classList.add('trot-ok');
+
+const held={},st={fwd:0,turn:0,strafe:0,sl:0};
+function push(pressed){if(!window.AKC)return;AKC.inject(0,{fwd:st.fwd,turn:st.turn,strafe:Math.max(-1,Math.min(1,st.strafe+st.sl)),held:{...held},...(pressed?{pressed}:{})})}
+function release(){for(const k in held)held[k]=false;st.fwd=st.turn=st.strafe=st.sl=0;knob.style.transform='';pad.querySelectorAll('.dn').forEach(b=>b.classList.remove('dn'));push()}
+
+/* drive stick: up/down drives, left/right turns (pushed hard sideways on a mecanum robot it also slides) */
+const stick=$('#tStick'),knob=stick.querySelector('i');let sid=null;
+function sMove(e){const r=stick.getBoundingClientRect();let x=(e.clientX-r.left-r.width/2)/(r.width/2),y=(e.clientY-r.top-r.height/2)/(r.height/2);const m=Math.hypot(x,y);if(m>1){x/=m;y/=m}
+ knob.style.transform=`translate(${x*r.width*.3}px,${y*r.width*.3}px)`;const dz=v=>Math.abs(v)<.12?0:(v-Math.sign(v)*.12)/.88;
+ st.fwd=-dz(y);st.turn=-dz(x)*Math.min(1,.55+.45*Math.abs(x));push()}
+stick.addEventListener('pointerdown',e=>{e.preventDefault();sid=e.pointerId;try{stick.setPointerCapture(sid)}catch(_){}sMove(e)});
+stick.addEventListener('pointermove',e=>{if(e.pointerId===sid)sMove(e)});
+const sEnd=e=>{if(e.pointerId!==sid)return;sid=null;st.fwd=st.turn=0;knob.style.transform='';push()};
+stick.addEventListener('pointerup',sEnd);stick.addEventListener('pointercancel',sEnd);stick.addEventListener('lostpointercapture',sEnd);
+
+/* hold buttons (also send a "pressed" on touch so single taps work) */
+pad.querySelectorAll('[data-h],[data-ax]').forEach(b=>{const id=b.dataset.h,ax=b.dataset.ax;
+ const on=e=>{e.preventDefault();try{b.setPointerCapture(e.pointerId)}catch(_){}b.classList.add('dn');if(ax){st.sl=+ax;push()}else{held[id]=true;push({[id]:true})}if(navigator.vibrate)try{navigator.vibrate(8)}catch(_){}};
+ const off=()=>{b.classList.remove('dn');if(ax){st.sl=0}else held[id]=false;push()};
+ b.addEventListener('pointerdown',on);b.addEventListener('pointerup',off);b.addEventListener('pointercancel',off);b.addEventListener('lostpointercapture',off);b.addEventListener('contextmenu',e=>e.preventDefault())});
+pad.querySelectorAll('[data-p]').forEach(b=>b.addEventListener('click',e=>{e.preventDefault();push({[b.dataset.p]:true});setTimeout(labels,60)}));
+$('#tMenu').onclick=()=>{const o=document.body.classList.toggle('tpm');$('#tMenu').setAttribute('aria-expanded',o)};
+document.addEventListener('click',e=>{if(e.target.closest&&e.target.closest('#mBtns button'))setTimeout(()=>{document.body.classList.remove('tpm');$('#tMenu').setAttribute('aria-expanded','false')},50)});
+$('#tFull').onclick=()=>{const d=document,el=d.documentElement;try{if(d.fullscreenElement||d.webkitFullscreenElement){(d.exitFullscreen||d.webkitExitFullscreen).call(d)}else{const p=(el.requestFullscreen||el.webkitRequestFullscreen);p&&Promise.resolve(p.call(el,{navigationUI:'hide'})).then(()=>{try{screen.orientation.lock('landscape').catch(()=>{})}catch(_){}}).catch(()=>{window.AK&&AK.toast('FULL SCREEN','Your browser does not allow full screen here. Add the site to your home screen instead.')})}}catch(_){}};
+if(!(document.documentElement.requestFullscreen||document.documentElement.webkitRequestFullscreen))$('#tFull').style.display='none';
+
+function labels(){if(!window.AKC)return;const im=AKC.pref(0,'intake'),am=AKC.pref(0,'aim'),online=!!(window.AKM&&AKM.online&&AKM.online.active&&AKM.online.active());
+ $('#tIM').textContent='Intake: '+(online?'manual':im==='auto'?'auto':'hold');$('#tAM').textContent='Aim: '+(online?'manual':am==='assist'?'assisted':'manual');
+ $('#tIM').style.display=$('#tAM').style.display=online?'none':'';}
+function apply(){document.body.classList.toggle('tp',want());labels()}
+addEventListener('touchstart',()=>{if(forced===null&&!document.body.classList.contains('tp')){document.body.classList.add('tp');labels()}},{passive:true,once:true});
+addEventListener('blur',release);document.addEventListener('visibilitychange',()=>{if(document.hidden)release()});
+new MutationObserver(()=>{if(!document.body.classList.contains('match'))release();labels()}).observe(document.body,{attributes:true,attributeFilter:['class']});
+apply();setInterval(labels,1500);
+window.AKTouch={set(v){forced=v===true?'1':v===false?'0':null;LS('ak_touch',forced===null?'':forced);if(forced===null)try{localStorage.removeItem('ak_touch')}catch(_){}apply()},get on(){return document.body.classList.contains('tp')},release};
 })();
 
 </script>
